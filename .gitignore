@@ -17,6 +17,20 @@ build/
 outputs/
 alerts/
 
+# Datasets (large, not tracked in git)
+datasets/
+
+# Training runs / logs / checkpoints
+runs/
+logs/
+*.pt
+*.pth
+*.onnx
+*.engine
+
+# Temp download dirs
+downloads_tmp/
+
 # OS
 .DS_Store
 Thumbs.db
