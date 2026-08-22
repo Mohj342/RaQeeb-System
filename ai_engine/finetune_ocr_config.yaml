@@ -1,0 +1,53 @@
+# Fine-tune arabic_PP-OCRv5_mobile_rec on real Yemeni plate crops.
+# Based on the model's official PaddleX config (paddlex/configs/modules/
+# text_recognition/arabic_PP-OCRv5_mobile_rec.yaml), with the dataset,
+# batch size, and learning rate adjusted for:
+#   - a small fine-tuning set (164 train / 28 val, incl. augmented copies)
+#   - a 4GB Quadro P2000 GPU (small batch size to fit in memory)
+#   - fine-tuning (not training from scratch): low LR, few epochs to avoid
+#     overfitting / catastrophic forgetting of the pretrained weights
+#
+# Run with (after installing the PaddleX training plugin - see NOTE below):
+#   python -m paddlex --pipeline text_recognition --config ai_engine/finetune_ocr_config.yaml
+
+Global:
+  model: arabic_PP-OCRv5_mobile_rec
+  mode: train  # check_dataset first is recommended before train
+  dataset_dir: "outputs/finetune_ocr"
+  device: gpu:0
+  output: "outputs/finetune_ocr_output"
+
+CheckDataset:
+  convert:
+    enable: False
+    src_dataset_type: null
+  split:
+    enable: False  # data is pre-split into train.txt / val.txt already
+    train_percent: null
+    val_percent: null
+
+Train:
+  epochs_iters: 40
+  batch_size: 4
+  learning_rate: 0.0002
+  pretrain_weight_path: https://paddle-model-ecology.bj.bcebos.com/paddlex/official_pretrained_model/arabic_PP-OCRv5_mobile_rec_pretrained.pdparams
+  resume_path: null
+  log_interval: 10
+  eval_interval: 1
+  save_interval: 5
+
+Evaluate:
+  weight_path: "outputs/finetune_ocr_output/best_accuracy/best_accuracy.pdparams"
+  log_interval: 1
+
+Export:
+  weight_path: "outputs/finetune_ocr_output/best_accuracy/best_accuracy.pdparams"
+
+# NOTE: running `mode: train` requires the PaddleX training backend, which is
+# a separate one-time install from the inference-only paddleocr/paddlex pip
+# packages already in this venv:
+#   python -m paddlex --install PaddleOCR
+# This downloads the actual PaddleOCR training repo + extra deps and was NOT
+# run yet - it needs your go-ahead first since it's an additional, possibly
+# sizeable download (exact size unconfirmed) on top of everything already
+# installed today.
