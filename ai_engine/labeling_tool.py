@@ -10,9 +10,16 @@ seconds and becomes available again.
 
 Usage:
     python ai_engine/labeling_tool.py --crops-dir outputs/pilot_labeling/crops --port 8765
+    python ai_engine/labeling_tool.py --crops-dir dirA,dirB,dirC --labels-json path/to/labels.json --port 8765
 
-Labels save to <project>/labels.json next to --crops-dir (immediately after
-every submission), as:
+--crops-dir accepts a comma-separated list of directories - useful when
+images from different preparation batches (legacy crops/, crops_batch2/,
+a new large batch, ...) all need to be servable from one session without
+copying files around. The same image filename is assumed not to repeat
+across directories.
+
+Labels save to --labels-json if given, else to <first crops-dir>/../labels.json
+(immediately after every submission), as:
     {
       "image.jpg": {
         "governorate": "1",
@@ -38,15 +45,22 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parent.parent
 
 _parser = argparse.ArgumentParser()
-_parser.add_argument("--crops-dir", default=str(ROOT / "outputs" / "ocr_eval" / "crops"))
+_parser.add_argument("--crops-dir", default=str(ROOT / "outputs" / "ocr_eval" / "crops"),
+                      help="comma-separated list of directories to serve crops from")
+_parser.add_argument("--labels-json", default=None,
+                      help="path to labels.json (default: <first crops-dir>/../labels.json)")
 _parser.add_argument("--port", type=int, default=8765)
 _parser.add_argument("--host", default="0.0.0.0")
+_parser.add_argument("--backup-interval", type=int, default=5 * 60,
+                      help="seconds between automatic labels.json backups (0 disables)")
 _args = _parser.parse_args()
 
-CROPS_DIR = Path(_args.crops_dir)
-LABELS_PATH = CROPS_DIR.parent / "labels.json"
+CROPS_DIRS = [Path(p.strip()) for p in _args.crops_dir.split(",") if p.strip()]
+LABELS_PATH = Path(_args.labels_json) if _args.labels_json else CROPS_DIRS[0].parent / "labels.json"
+BACKUP_DIR = LABELS_PATH.parent / "backups"
 PORT = _args.port
 HOST = _args.host
+BACKUP_INTERVAL = _args.backup_interval
 RESERVE_TIMEOUT = 5 * 60  # seconds - stale reservations become available again
 
 MIME = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
@@ -83,6 +97,25 @@ def validate_plate_number(value):
     return True, None
 
 
+def find_crop(filename):
+    for d in CROPS_DIRS:
+        p = d / filename
+        if p.exists():
+            return p
+    return None
+
+
+def all_crop_filenames():
+    names = []
+    seen = set()
+    for d in CROPS_DIRS:
+        for p in d.glob("*.jpg"):
+            if p.name not in seen:
+                seen.add(p.name)
+                names.append(p.name)
+    return sorted(names)
+
+
 def release_stale_reservations():
     now = time.time()
     with _lock:
@@ -94,7 +127,7 @@ def release_stale_reservations():
 def pick_next_image(client_id, annotator):
     release_stale_reservations()
     labels = load_labels()
-    all_files = sorted(p.name for p in CROPS_DIR.glob("*.jpg"))
+    all_files = all_crop_filenames()
     now = time.time()
     with _lock:
         # if this client already holds a reservation, keep returning the same image
@@ -334,11 +367,12 @@ class Handler(BaseHTTPRequestHandler):
             client_id = query.get("client_id", "")
             annotator = query.get("annotator", "unknown")
             labels = load_labels()
-            all_files = sorted(p.name for p in CROPS_DIR.glob("*.jpg"))
+            all_files = all_crop_filenames()
             image = pick_next_image(client_id, annotator)
+            remaining_in_batch = sum(1 for f in all_files if f not in labels)
             self._send_json({
                 "image": image,
-                "remaining": len(all_files) - len(labels),
+                "remaining": remaining_in_batch,
                 "labeled_count": len(labels),
                 "prefill_governorate": "",
                 "prefill_plate_number": "",
@@ -347,8 +381,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if parsed_path.startswith("/crop/"):
             name = unquote(parsed_path[len("/crop/"):])
-            fpath = CROPS_DIR / name
-            if not fpath.exists() or ".." in name:
+            fpath = find_crop(name) if ".." not in name else None
+            if fpath is None:
                 self.send_response(404)
                 self.end_headers()
                 return
@@ -417,6 +451,22 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
 
+def backup_loop():
+    import shutil
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    while True:
+        time.sleep(BACKUP_INTERVAL)
+        if not LABELS_PATH.exists():
+            continue
+        ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        dst = BACKUP_DIR / f"labels_{ts}.json"
+        try:
+            shutil.copy(LABELS_PATH, dst)
+            print(f"[backup] {dst}")
+        except Exception as e:
+            print(f"[backup] failed: {e}")
+
+
 def get_local_ip():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
@@ -429,12 +479,27 @@ def get_local_ip():
 
 
 def main():
+    import shutil
     LABELS_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+    if LABELS_PATH.exists():
+        BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+        ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        session_start_backup = BACKUP_DIR / f"labels_session_start_{ts}.json"
+        shutil.copy(LABELS_PATH, session_start_backup)
+        print(f"session-start snapshot: {session_start_backup}")
+
+    if BACKUP_INTERVAL > 0:
+        threading.Thread(target=backup_loop, daemon=True).start()
+        print(f"auto-backup every {BACKUP_INTERVAL}s -> {BACKUP_DIR}")
+
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     local_ip = get_local_ip()
     print(f"Labeling tool running.")
+    print(f"  crops dirs: {[str(d) for d in CROPS_DIRS]}")
+    print(f"  labels:     {LABELS_PATH}")
     print(f"  local:   http://localhost:{PORT}")
-    print(f"  network: http://{local_ip}:{PORT}")
+    print(f"  network: http://{local_ip}:{PORT}  (auto-detected - verify against Get-NetIPAddress if VPN is active)")
     server.serve_forever()
 
 
