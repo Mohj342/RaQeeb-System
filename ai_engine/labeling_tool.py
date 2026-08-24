@@ -92,8 +92,8 @@ def validate_governorate(value):
 
 
 def validate_plate_number(value):
-    if not re.fullmatch(r"\d{5,6}", value or ""):
-        return False, "رقم اللوحة لازم يكون 5 أو 6 خانات أرقام فقط"
+    if not re.fullmatch(r"\d{1,6}", value or ""):
+        return False, "رقم اللوحة لازم يكون رقم فقط (1 إلى 6 خانات)"
     return True, None
 
 
@@ -207,7 +207,7 @@ PAGE = """<!doctype html>
       <input class="digitbox" id="governorate" maxlength="2" inputmode="numeric">
     </div>
     <div class="field">
-      <label>رقم اللوحة (5-6 خانات)</label>
+      <label>رقم اللوحة (1-6 خانات)</label>
       <input class="digitbox" id="plate_number" maxlength="6" inputmode="numeric">
     </div>
   </div>
