@@ -197,6 +197,8 @@ error: the configured Python interpreter version (3.13) is newer than PyO3's max
 
 **توقفت هنا وسألت المستخدم** بدل ما أكمل بمفردي — الحل الوحيد المتاح (متغير بيئة `PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1` لتجاوز فحص التوافق قسراً) قد ينتج بناء غير مستقر/غير مضمون، وهذا يتجاوز نطاق "تثبيت أدوات البناء الروتيني" المتفق عليه لهذي الجلسة.
 
+**النتيجة النهائية المؤكدة (بعد ما onnx خلص محاولته بالخلفية):** فشل التثبيت كامل — `subprocess.CalledProcessError: ... returned non-zero exit status 1` على أمر `pip install -r requirements.txt` لمستودع PaddleNLP. تحقق نهائي: `pip show onnx tokenizers` → "Package(s) not found" للاثنين، و`is_extra_available('ocr')` → `False`. مستودعا `PaddleOCR`/`PaddleNLP` باقيين على القرص (استُنسخا بنجاح) لكن غير قابلين للاستخدام بدون التبعيات. **الخلاصة: مسار PaddleX/PaddleOCR fine-tuning غير قابل للتنفيذ على بايثون 3.13 بالإعدادات الحالية، بغض النظر عن أدوات البناء** — القرار بالتوقف عنده أو تجربة حل ملتوي (PYO3 override أو بيئة Python 3.12 منفصلة) معلّق بانتظار توجيه المستخدم.
+
 ---
 
 ## 2026-08-24 — نتيجة جلسة الوسم الفعلية (1000 لوحة، شخصان)
