@@ -177,6 +177,7 @@ PAGE = """<!doctype html>
           background:#1a1d24; color:#e6e6e6; direction:ltr; text-align:center; width:150px; }
   input.digitbox:focus { outline:none; border-color:#4fd1c5; }
   input.digitbox.invalid { border-color:#e53e3e; }
+  .fieldhint { font-size:11px; color:#e53e3e; min-height:14px; margin-top:4px; text-align:center; }
   #err { color:#e53e3e; font-size:13px; min-height:18px; margin-top:8px; }
   .row { display:flex; gap:10px; margin-top:16px; }
   button { font-size:16px; padding:10px 20px; border-radius:8px; border:none; cursor:pointer; }
@@ -205,10 +206,12 @@ PAGE = """<!doctype html>
     <div class="field">
       <label>رقم المحافظة (1-22)</label>
       <input class="digitbox" id="governorate" maxlength="2" inputmode="numeric">
+      <div class="fieldhint" id="govHint"></div>
     </div>
     <div class="field">
       <label>رقم اللوحة (1-6 خانات)</label>
       <input class="digitbox" id="plate_number" maxlength="6" inputmode="numeric">
+      <div class="fieldhint" id="plateHint"></div>
     </div>
   </div>
   <div id="err"></div>
@@ -234,7 +237,33 @@ const annotatorInput = document.getElementById('annotatorInput');
 const startBtn = document.getElementById('startBtn');
 const govInput = document.getElementById('governorate');
 const plateInput = document.getElementById('plate_number');
+const govHint = document.getElementById('govHint');
+const plateHint = document.getElementById('plateHint');
 const errBox = document.getElementById('err');
+
+// live validation while typing, separate from the on-submit check
+govInput.addEventListener('input', () => {
+  const v = govInput.value.trim();
+  if (v === '') { govHint.textContent = ''; return; }
+  if (!/^[0-9]+$/.test(v)) {
+    govHint.textContent = 'أرقام فقط';
+  } else if (parseInt(v, 10) < 1 || parseInt(v, 10) > 22) {
+    govHint.textContent = 'لازم يكون بين 1 و22';
+  } else {
+    govHint.textContent = '';
+  }
+});
+
+// plate_number: strip any non-digit character as it's typed, no letters allowed through
+plateInput.addEventListener('input', () => {
+  const cleaned = plateInput.value.replace(/[^0-9]/g, '');
+  if (cleaned !== plateInput.value) {
+    plateInput.value = cleaned;
+    plateHint.textContent = 'أرقام فقط';
+  } else {
+    plateHint.textContent = '';
+  }
+});
 
 function showApp() {
   nameGate.style.display = 'none';
@@ -259,6 +288,8 @@ annotatorInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') start
 
 async function loadNext() {
   errBox.textContent = '';
+  govHint.textContent = '';
+  plateHint.textContent = '';
   govInput.classList.remove('invalid');
   plateInput.classList.remove('invalid');
   const r = await fetch(`/api/next?client_id=${encodeURIComponent(clientId)}&annotator=${encodeURIComponent(annotator)}`);
