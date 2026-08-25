@@ -412,8 +412,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if parsed_path.startswith("/crop/"):
             name = unquote(parsed_path[len("/crop/"):])
-            fpath = find_crop(name) if ".." not in name else None
-            if fpath is None:
+            fpath = CROPS_DIR / name
+            if not fpath.exists() or ".." in name:
                 self.send_response(404)
                 self.end_headers()
                 return
