@@ -153,3 +153,76 @@
 - ما فيه ضمان توزيع متوازن لكل الأرقام (0-9) وأطوال السلاسل (1-6 خانة) بالعينة الحالية — يحتاج فحص لاحقاً قبل التدريب.
 
 **التوصية:** ابدأ التدريب بالبيانات الحالية (1011) الآن — مو انتظار جولة وسم ثانية قبل التجربة. بعد أول تدريب فعلي، قيّم أنماط الفشل الفعلية (أي أرقام/أطوال تتعثر أكثر) وقرر الحاجة لوسم إضافي **مستهدف** (active learning) بدل تخمين رقم أكبر مسبقاً بدون دليل.
+
+---
+
+## System Architecture Decisions (2026-08-26)
+
+### 1. Authentication & RBAC
+- AD-1.1 — Four fixed roles (traffic officer, security officer, manager, super-admin), RBAC + JWT. Fixed tiers match the real organizational hierarchy and keep the panel-escalation ladder well-defined.
+- AD-1.2 — Traffic officers see violations only in their own geographic zone; no blacklist access. Jurisdiction-scoping enforces need-to-know.
+- AD-1.3 — Security officers own blacklist writes, blacklist-hit alerts, and live tracking. Wanted-vehicle handling is a security function; separating write authority creates accountability.
+- AD-1.4 — Managers oversee a full region and adjust severity-scoring weights (versioned). Weight changes are a policy decision, so they sit with regional management.
+- AD-1.5 — Super-admin holds user management, audit-log access, threshold configs, and responder-entity administration. Concentrating configuration authority keeps every policy change traceable to a person.
+- AD-1.6 — Mandatory append-only audit log for every security-relevant query/lookup. Stated ethical requirement: no use of the system without an auditable trace.
+- AD-1.7 — Incident alerts are exempt from role-scoping: everyone in the camera's zone receives them. Public safety outranks role boundaries; acknowledgments are still audit-logged.
+
+### 2. Database & Blacklist Matching
+- AD-2.1 — Matching key is the COMPOSITE (governorate_code, plate_number), never plate_number alone; enforced by combined unique index uq_blacklist_gov_plate. The same plate_number legitimately exists in different governorates; matching on number alone would wrongly flag innocent drivers.
+- AD-2.2 — governorate_code is constrained to its true valid range 1..22 (1 or 2 digits); plate_number ranges 1-6 digits; the two are separately labeled source fields, and NO length-based disambiguation is used anywhere between them. Their digit-counts can still coincide (e.g. governorate 12 vs. a 2-digit plate number), so length can never be used to tell them apart — but the DB-level check constraint on governorate_code must be 1..22, not merely "1-6 digits," or the schema would silently accept impossible governorate values.
+- AD-2.3 — Matching is fully automatic with a <50ms target (composite index + Redis hot cache); officer receives the result, never searches manually. Manual lookup adds latency and undermines the audit guarantee.
+- AD-2.4 — Partial reads are never dropped and never treated as firm matches: auto-routed to PaddleX consultation immediately, and if still unresolved shown as "suspected match needing visual confirmation" with source image, visually distinct from a confirmed match. Dropping loses real hits; firm-matching creates false accusations.
+- AD-2.5 — Vehicle type is derived from plate color only, stored as a field and exposed as a search filter. Color classification is more robust than text reading and legally encodes the class.
+- AD-2.6 — Every automated decision logs, at decision time: confidence value, threshold in effect, and path taken. These facts cannot be reconstructed later.
+- AD-2.7 — Threshold configs are versioned per module and independently adjustable. Modules have opposite error-cost profiles.
+
+### 3. Plate Reading & Confidence-Aware Escalation
+- AD-3.1 — YOLOv8n detector is done and frozen (mAP50 99.4%); not redesigned.
+- AD-3.2 — Custom CRNN with shared CNN trunk and two fully independent heads (Arabic-Indic, Western digits), CTC loss; strict build order: English head first → Arabic head → cross-verification with English weighted higher on disagreement. Independent heads produce two genuinely uncorrelated readings, enabling real cross-verification. Current English-head baseline (verified on disk, `outputs/crnn_english_v2/training_log.csv`): **21.2% exact-match** (0.2119 at epoch 164/200) — measured on the fixed 151-image validation split held out from the 1011 labeled plates (860 train / 151 val), up from 7.3% before hyperparameter tuning. Still far below the >= 95% target; the head is a working baseline, not a finished component.
+- AD-3.3 — PaddleOCR/PaddleX demoted to secondary "consultation" layer in an isolated Python 3.12 venv. Python 3.13 blocked PaddleX's onnx/tokenizers build; isolation revives its value without contaminating the main environment.
+- AD-3.4 — PaddleX is consulted ONLY when CRNN confidence is in the gray zone, never on every plate. Graduated-escalation principle applied to models.
+- AD-3.5 — Ambiguous reads go to a panel of EXACTLY 3 employees at the SAME permission tier — not broadcast. Broadcasting recreates the "ignored alert" problem via diffusion of responsibility.
+- AD-3.6 — Reviewers' answers are hidden until each submits independently. Visible answers anchor later reviewers — same independence-then-compare principle as the CRNN dual heads.
+- AD-3.7 — 2-of-3 agreement auto-adopts and closes immediately; 3-way disagreement escalates to the next-higher tier.
+- AD-3.8 — Every human reading is stored with its source image and periodically exported as retraining data. "A system that learns from its own mistakes."
+
+### 4. Violation Severity
+- AD-4.1 — Severity is a continuous SCORE, not binary; officers see violations ranked by severity. Binary alerts would generate thousands of daily notifications officers would ignore within a week.
+- AD-4.2 — Scoring factors describe CONTEXT, not the vehicle: congestion (auto-measured), flow impact (DeepSORT: did nearby vehicles stop/swerve), sensitive location (per camera), time-of-day coupled with location. Context determines actual danger.
+- AD-4.3 — Weights: fixed initial values with periodic HUMAN-REVIEWED updates; automatic learning from officer behavior is deliberately rejected. Auto-learning would institutionalize officer bias.
+- AD-4.4 — Every violation record stores the exact weight-config VERSION it was scored under. Otherwise violations months apart are silently compared under different criteria.
+- AD-4.5 — Scoring formula/weights adjustable from admin panel, extensible to future factors. Policy tuning must not require a redeploy.
+
+### 5. Incident Detection
+- AD-5.1 — Incidents are fully separate from violations, own alert path, never enter the severity-ranked queue. "Golden hour" human-safety dimension must interrupt, not wait in queue.
+- AD-5.2 — Intrusive alert: full-screen interrupt, sound, dismissible only by explicit acknowledgment; target latency <= 5 seconds from occurrence (matches the submitted proposal).
+- AD-5.3 — Escalation is INVERTED vs. plates/violations: uncertainty -> send immediately, verify after. Threshold deliberately low/sensitive — a documented deliberate decision. False alarm costs a minute; missed incident costs lives.
+- AD-5.4 — Hybrid two-stage detection: fast motion-anomaly filter -> CNN video classifier only on flagged clips. Reduces compute cost and false-alarm rate together.
+- AD-5.5 — Alert package includes clip, location, timestamp, and involved plates via on-demand ALPR — failed plate read NEVER discards the incident.
+- AD-5.6 — Incident alerts reach EVERYONE in the camera's zone regardless of role; acknowledgments audit-logged.
+- AD-5.7 — Classifier trained on general foreign/public datasets (no labeled Yemeni incident data) — documented domain gap; threshold independently adjustable, recalibration expected post-deployment.
+- AD-5.8 — Target incident classification accuracy >= 85%, deliberately below the >= 95% plate-reading target (matches the submitted proposal). Prioritizes recall over precision.
+
+### 6. Emergency Response Protocol
+- AD-6.1 — Abstract ResponderEntity: no structural distinction between police/hospital/health center — entity_type is a DATA field; business logic never branches on it. Adding a hospital later = one table row, not a code change.
+- AD-6.2 — Escalation is SEQUENTIAL to the single nearest entity, 60-90s timer; on expiry moves to next entity, notifies previous of reassignment. Broadcasting causes diffusion of responsibility.
+- AD-6.3 — Three acknowledgment states: "En route" (closes escalation, alert stays visible tagged), "Busy" (logged decline, immediate advance), timer expiry (logged neutral non-event, advance).
+- AD-6.4 — System documents, never judges: neutral evidence log (Sent/Delivered/Acknowledged/Reassigned + times) plus transport-level delivery receipt; producible to medical board/judiciary.
+- AD-6.5 — Per-camera 30s rolling circular buffer; incident clip = 10s before + 10s after.
+- AD-6.6 — Clip is deliberately low-quality/compressed, served as instantly-opening link; full-quality original stays local. Decision-making tool, not archive; Yemen's weak internet makes compression a hard requirement.
+- AD-6.7 — No approval gate on clip access; every open audit-logged; auto-deletion after case closure or retention period.
+- AD-6.8 — Two independent threshold fields: internal (police) lower, medical-entity higher. False internal alarm costs a minute; false medical alarm dispatches an ambulance unnecessarily.
+- AD-6.9 — Readiness, not connection: full external send path implemented end-to-end against a MockChannel dispatcher; only the real receiving endpoint is absent. Documented POST /api/v1/incident-alert endpoint with payload schema + per-entity auth key prepared. Acceptance standard: integration = "enter data + hand over an API key," zero code changed.
+
+### 7. Extensibility — Adapter Pattern (Notification Channels)
+- AD-7.1 — Single abstract interface NotificationChannel.send(entity, alert_payload) -> DeliveryReceipt; core calls send() only, never knows channel or receiver identity.
+- AD-7.2 — Independent adapters: InternalDashboardChannel (WebSocket — only one active now), WebPortalChannel, SmsChannel, RestApiChannel, MockChannel.
+- AD-7.3 — Adapter selection is data-driven via a registry keyed on channel_type; NO if/switch on entity or channel type in business logic — ever.
+- AD-7.4 — Every adapter returns the identical DeliveryReceipt shape. Uniform results let escalation logic work identically across every channel.
+- AD-7.5 — Entity row holds everything needed to deliver (channel_type + flexible channel_config); new code only for a genuinely new channel TYPE, and then only the adapter. Final criterion: hospital on SMS + another on API + a third on web portal, all via data entry, zero logic changes.
+
+### 8. Offline-First & Deployment
+- AD-8.1 — Offline-first is MANDATORY: local edge queue per camera site, automatic sync on reconnect. Yemen's power/internet are unstable.
+- AD-8.2 — Zero dependency on external/cloud services; zero data leaves local infrastructure; operates entirely within the national network ("digital sovereignty").
+- AD-8.3 — Fixed stack: FastAPI, PostgreSQL, Redis, WebSocket, React.js, JWT + HTTPS/SSL, Docker.
+- AD-8.4 — Model versions are first-class records; every detection/read/incident references the model version that produced it; panel corrections feed periodic retraining.
