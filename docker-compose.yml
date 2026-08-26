@@ -1,0 +1,77 @@
+services:
+  # AD-8.2 - everything runs on local infrastructure; no cloud dependencies.
+  postgres:
+    image: postgres:16-alpine
+    container_name: raqeeb_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-raqeeb}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-raqeeb_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-raqeeb}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-raqeeb} -d ${POSTGRES_DB:-raqeeb}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # AD-2.3 - hot cache backing the <50ms composite blacklist lookup
+  redis:
+    image: redis:7-alpine
+    container_name: raqeeb_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: raqeeb_backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-raqeeb}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-raqeeb_dev_password}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-raqeeb}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-CHANGE_ME_IN_PRODUCTION}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: raqeeb_frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+
+volumes:
+  postgres_data:
+  redis_data:

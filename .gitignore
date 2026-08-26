@@ -34,3 +34,5 @@ downloads_tmp/
 # OS
 .DS_Store
 Thumbs.db
+venv_backend/
+
