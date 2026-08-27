@@ -69,6 +69,13 @@ MIME = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
 _lock = threading.Lock()
 _reservations = {}
 
+# separate lock guarding the labels.json read-modify-write cycle. Two annotators
+# submitting/excluding within milliseconds of each other must not interleave a
+# load_labels() + save_labels() pair, or one's update silently overwrites the
+# other's and/or the file gets corrupted mid-write. Kept separate from _lock
+# (reservations) so the two concerns can't deadlock each other.
+_labels_lock = threading.Lock()
+
 
 def load_labels():
     if LABELS_PATH.exists():
@@ -78,8 +85,18 @@ def load_labels():
 
 
 def save_labels(labels):
-    with open(LABELS_PATH, "w", encoding="utf-8") as f:
+    # atomic write: write to a temp file first, then os.replace() into place.
+    # os.replace() is atomic on both Windows and POSIX (same volume), so a
+    # reader (load_labels()) can never observe a partially-written file, even
+    # if the process crashes mid-write - the old file stays intact until the
+    # new one is fully flushed and the rename completes.
+    import os
+    tmp_path = LABELS_PATH.with_suffix(LABELS_PATH.suffix + ".tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(labels, f, ensure_ascii=False, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp_path, LABELS_PATH)
 
 
 def validate_governorate(value):
@@ -448,15 +465,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "field": "plate_number", "error": err})
                 return
 
-            labels = load_labels()
-            labels[image] = {
-                "governorate": governorate,
-                "plate_number": plate_number,
-                "annotator": annotator,
-                "status": "labeled",
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-            }
-            save_labels(labels)
+            with _labels_lock:
+                labels = load_labels()
+                labels[image] = {
+                    "governorate": governorate,
+                    "plate_number": plate_number,
+                    "annotator": annotator,
+                    "status": "labeled",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                }
+                save_labels(labels)
             release_reservation(image, client_id)
             self._send_json({"ok": True})
             return
@@ -465,15 +483,16 @@ class Handler(BaseHTTPRequestHandler):
             image = payload.get("image", "")
             client_id = payload.get("client_id", "")
             annotator = payload.get("annotator", "unknown")
-            labels = load_labels()
-            labels[image] = {
-                "governorate": None,
-                "plate_number": None,
-                "annotator": annotator,
-                "status": "excluded",
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-            }
-            save_labels(labels)
+            with _labels_lock:
+                labels = load_labels()
+                labels[image] = {
+                    "governorate": None,
+                    "plate_number": None,
+                    "annotator": annotator,
+                    "status": "excluded",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                }
+                save_labels(labels)
             release_reservation(image, client_id)
             self._send_json({"ok": True})
             return
