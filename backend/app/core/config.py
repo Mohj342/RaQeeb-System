@@ -25,10 +25,11 @@ class Settings(BaseSettings):
     redis_port: int = 6379
     redis_db: int = 0
 
-    # JWT (AD-1.1)
+    # JWT (AD-1.1, AD-9.1) - short-lived access token + rotating/revocable refresh token
     jwt_secret_key: str = "CHANGE_ME_IN_PRODUCTION"
     jwt_algorithm: str = "HS256"
-    jwt_expire_minutes: int = 60 * 8
+    jwt_access_expire_minutes: int = 15
+    jwt_refresh_expire_days: int = 30
 
     @property
     def database_url(self) -> str:

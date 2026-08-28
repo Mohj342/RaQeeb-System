@@ -5,7 +5,8 @@ alembic
 psycopg2-binary
 redis
 python-jose[cryptography]
-passlib[bcrypt]
+passlib[argon2]
+argon2-cffi>=23
 pydantic-settings
 python-multipart
 websockets

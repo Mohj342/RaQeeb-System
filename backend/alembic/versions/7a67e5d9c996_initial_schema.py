@@ -1,20 +1,20 @@
 """initial schema - all ERD entities
 
 Built directly from model metadata (no live DB was available at scaffolding
-time - Docker/Postgres not installed). Mirrors docs/erd.md in full: 25
+time - Docker/Postgres not installed). Mirrors docs/erd.md in full: 26
 entities including the composite unique index uq_blacklist_gov_plate (AD-2.1)
 and the 1..22 range check constraints on governorate_code (AD-2.2).
 
-Revision ID: 2e24c7de7e66
+Revision ID: 7a67e5d9c996
 Revises:
-Create Date: 2026-08-26 06:08:56
+Create Date: 2026-08-29 02:08:18
 """
 from typing import Sequence, Union
 
 from alembic import op
 import sqlalchemy as sa
 
-revision: str = '2e24c7de7e66'
+revision: str = '7a67e5d9c996'
 down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -136,6 +136,23 @@ def upgrade() -> None:
         op.create_index(op.f('ix_detection_camera_id'), 'detection', ['camera_id'], unique=False)
         op.create_index(op.f('ix_detection_captured_at'), 'detection', ['captured_at'], unique=False)
         op.create_index(op.f('ix_detection_vehicle_type'), 'detection', ['vehicle_type'], unique=False)
+        op.create_table('refresh_token',
+        sa.Column('refresh_token_id', sa.Integer(), nullable=False),
+        sa.Column('user_id', sa.Integer(), nullable=False),
+        sa.Column('family_id', sa.String(length=36), nullable=False),
+        sa.Column('token_hash', sa.String(length=64), nullable=False),
+        sa.Column('issued_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('expires_at', sa.DateTime(timezone=True), nullable=False),
+        sa.Column('revoked_at', sa.DateTime(timezone=True), nullable=True),
+        sa.Column('revoked_reason', sa.String(length=50), nullable=True),
+        sa.Column('replaced_by_id', sa.Integer(), nullable=True),
+        sa.ForeignKeyConstraint(['replaced_by_id'], ['refresh_token.refresh_token_id'], ),
+        sa.ForeignKeyConstraint(['user_id'], ['app_user.user_id'], ),
+        sa.PrimaryKeyConstraint('refresh_token_id')
+        )
+        op.create_index(op.f('ix_refresh_token_family_id'), 'refresh_token', ['family_id'], unique=False)
+        op.create_index(op.f('ix_refresh_token_token_hash'), 'refresh_token', ['token_hash'], unique=True)
+        op.create_index(op.f('ix_refresh_token_user_id'), 'refresh_token', ['user_id'], unique=False)
         op.create_table('responder_entity',
         sa.Column('entity_id', sa.Integer(), nullable=False),
         sa.Column('name', sa.String(length=200), nullable=False),
@@ -379,6 +396,10 @@ def downgrade() -> None:
         op.drop_table('threshold_config')
         op.drop_table('severity_weight_config')
         op.drop_table('responder_entity')
+        op.drop_index(op.f('ix_refresh_token_family_id'), table_name='refresh_token')
+        op.drop_index(op.f('ix_refresh_token_token_hash'), table_name='refresh_token')
+        op.drop_index(op.f('ix_refresh_token_user_id'), table_name='refresh_token')
+        op.drop_table('refresh_token')
         op.drop_index(op.f('ix_detection_camera_id'), table_name='detection')
         op.drop_index(op.f('ix_detection_captured_at'), table_name='detection')
         op.drop_index(op.f('ix_detection_vehicle_type'), table_name='detection')
