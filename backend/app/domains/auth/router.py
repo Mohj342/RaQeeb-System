@@ -15,15 +15,19 @@ from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.core.audit import write_audit_log
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.core.rbac import require_roles
 from app.core.security import (
     create_access_token,
+    hash_password,
     issue_refresh_token,
     revoke_refresh_token,
     rotate_refresh_token,
     verify_password,
 )
+from app.models.enums import UserRole
 from app.models.organization import AppUser
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -119,3 +123,70 @@ def me(current_user: AppUser = Depends(get_current_user)):
         role=current_user.role.value,
         zone_id=current_user.zone_id,
     )
+
+
+# --- User management (rbac_matrix.md: "Manage users" - super_admin ONLY) ---
+
+class UserCreate(BaseModel):
+    username: str
+    password: str
+    role: UserRole
+    zone_id: int | None = None
+
+
+@router.post("/users", response_model=MeResponse, status_code=status.HTTP_201_CREATED)
+def create_user(
+    body: UserCreate,
+    db: Session = Depends(get_db),
+    current_user: AppUser = Depends(require_roles(UserRole.SUPER_ADMIN)),
+):
+    if db.query(AppUser).filter(AppUser.username == body.username).one_or_none() is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Username already exists")
+
+    new_user = AppUser(
+        username=body.username,
+        password_hash=hash_password(body.password),
+        role=body.role,
+        zone_id=body.zone_id,
+    )
+    db.add(new_user)
+    write_audit_log(
+        db, current_user.user_id, "user_create", target_table="app_user",
+        decision_context={"created_username": body.username, "role": body.role.value},
+    )
+    db.commit()
+    db.refresh(new_user)
+    return MeResponse(user_id=new_user.user_id, username=new_user.username, role=new_user.role.value, zone_id=new_user.zone_id)
+
+
+class UserUpdate(BaseModel):
+    is_active: bool | None = None
+    zone_id: int | None = None
+
+
+@router.patch("/users/{user_id}", response_model=MeResponse)
+def update_user(
+    user_id: int,
+    body: UserUpdate,
+    db: Session = Depends(get_db),
+    current_user: AppUser = Depends(require_roles(UserRole.SUPER_ADMIN)),
+):
+    target = db.get(AppUser, user_id)
+    if target is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
+
+    changes = {}
+    if body.is_active is not None:
+        target.is_active = body.is_active
+        changes["is_active"] = body.is_active
+    if body.zone_id is not None:
+        target.zone_id = body.zone_id
+        changes["zone_id"] = body.zone_id
+
+    write_audit_log(
+        db, current_user.user_id, "user_update", target_table="app_user",
+        target_id=target.user_id, decision_context=changes,
+    )
+    db.commit()
+    db.refresh(target)
+    return MeResponse(user_id=target.user_id, username=target.username, role=target.role.value, zone_id=target.zone_id)

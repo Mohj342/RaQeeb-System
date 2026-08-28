@@ -4,73 +4,32 @@ Runs against a real in-memory SQLite DB (real SQLAlchemy models/tables) via
 real HTTP requests through the actual FastAPI app (TestClient) - no mocking
 of the auth logic itself. Needs no Docker/Postgres.
 """
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
-
-from app.core.database import Base, get_db
 from app.core.security import hash_password
-from app.main import app
 from app.models.enums import UserRole
-from app.models.organization import AppUser
 
-TEST_PASSWORD = "CorrectHorseBattery9!"
-
-
-@pytest.fixture
-def client():
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,  # one shared connection - plain :memory: gives each session its own empty DB otherwise
-    )
-    TestSessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
-    Base.metadata.create_all(engine)
-
-    def override_get_db():
-        db = TestSessionLocal()
-        try:
-            yield db
-        finally:
-            db.close()
-
-    app.dependency_overrides[get_db] = override_get_db
-
-    seed_db = TestSessionLocal()
-    user = AppUser(
-        username="officer_test",
-        password_hash=hash_password(TEST_PASSWORD),
-        role=UserRole.TRAFFIC_OFFICER,
-        zone_id=None,
-    )
-    seed_db.add(user)
-    seed_db.commit()
-    seed_db.close()
-
-    # base_url must be https - the refresh cookie is Secure=True by design
-    # (AD-9.1); httpx correctly refuses to store/send a Secure cookie over
-    # a plain http:// base_url, same as a real browser would.
-    with TestClient(app, base_url="https://testserver") as c:
-        yield c
-
-    app.dependency_overrides.clear()
+from tests.conftest import TEST_PASSWORD, make_user
 
 
-def test_wrong_password_rejected(client):
+def _seed_officer(db):
+    return make_user(db, "officer_test", UserRole.TRAFFIC_OFFICER)
+
+
+def test_wrong_password_rejected(client, db):
+    _seed_officer(db)
     r = client.post("/api/v1/auth/login", json={"username": "officer_test", "password": "wrong"})
     assert r.status_code == 401
 
 
-def test_no_username_enumeration(client):
+def test_no_username_enumeration(client, db):
+    _seed_officer(db)
     r_wrong_pw = client.post("/api/v1/auth/login", json={"username": "officer_test", "password": "wrong"})
     r_unknown_user = client.post("/api/v1/auth/login", json={"username": "nobody", "password": "x"})
     assert r_wrong_pw.status_code == r_unknown_user.status_code == 401
     assert r_wrong_pw.json() == r_unknown_user.json()
 
 
-def test_login_then_me(client):
+def test_login_then_me(client, db):
+    _seed_officer(db)
     r = client.post("/api/v1/auth/login", json={"username": "officer_test", "password": TEST_PASSWORD})
     assert r.status_code == 200
     access_token = r.json()["access_token"]
@@ -89,7 +48,8 @@ def test_login_then_me(client):
     assert body["role"] == "traffic_officer"
 
 
-def test_refresh_rotation_and_reuse_detection(client):
+def test_refresh_rotation_and_reuse_detection(client, db):
+    _seed_officer(db)
     client.post("/api/v1/auth/login", json={"username": "officer_test", "password": TEST_PASSWORD})
     refresh_1 = client.cookies.get("raqeeb_refresh")
 
@@ -116,7 +76,8 @@ def test_refresh_rotation_and_reuse_detection(client):
     assert r.status_code == 401
 
 
-def test_logout_revokes_refresh_token(client):
+def test_logout_revokes_refresh_token(client, db):
+    _seed_officer(db)
     client.post("/api/v1/auth/login", json={"username": "officer_test", "password": TEST_PASSWORD})
     r = client.post("/api/v1/auth/logout")
     assert r.status_code == 200
