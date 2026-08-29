@@ -185,6 +185,7 @@
 - AD-3.6 — Reviewers' answers are hidden until each submits independently. Visible answers anchor later reviewers — same independence-then-compare principle as the CRNN dual heads.
 - AD-3.7 — 2-of-3 agreement auto-adopts and closes immediately; 3-way disagreement escalates to the next-higher tier.
 - AD-3.8 — Every human reading is stored with its source image and periodically exported as retraining data. "A system that learns from its own mistakes."
+- AD-3.9 — The English and Arabic heads train on the SAME labeled dataset and the SAME fixed validation split, always — never separate or subset data, and never an "English-only" labeling round. This applies retroactively to every future labeling session too: even a round whose stated purpose is improving the English head still becomes shared training data for both heads the moment it lands, with no carve-out. Confirmed on-disk (`outputs/ocr_eval/crops/*`): every existing plate crop already shows BOTH scripts (Arabic-Indic row + Western row) in the same image, and the existing western `plate_number`/`governorate` labels convert 1:1 to Arabic-Indic digit strings by simple character mapping — so the Arabic head's initial training set is bootstrapped from the current 2423 labeled plates with zero new labeling required, not a separate collection effort.
 
 ### 4. Violation Severity
 - AD-4.1 — Severity is a continuous SCORE, not binary; officers see violations ranked by severity. Binary alerts would generate thousands of daily notifications officers would ignore within a week.
