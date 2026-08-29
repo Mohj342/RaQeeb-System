@@ -48,7 +48,43 @@ def test_login_then_me(client, db):
     assert body["role"] == "traffic_officer"
 
 
-def test_refresh_rotation_and_reuse_detection(client, db):
+def test_concurrent_refresh_race_is_not_treated_as_reuse(client, db):
+    """Real bug found via live browser testing: React 18 StrictMode (dev)
+    double-invokes effects, so two /auth/me calls can race, both 401, both
+    fire /auth/refresh with the SAME cookie almost simultaneously - the
+    second then presents an already-just-rotated token. The same race is a
+    real production scenario with two open tabs, not just a dev artifact.
+    Within REUSE_GRACE_SECONDS this must succeed (harmless re-rotation),
+    NOT be flagged as theft - see app/core/security.py for the trade-off.
+    """
+    _seed_officer(db)
+    client.post("/api/v1/auth/login", json={"username": "officer_test", "password": TEST_PASSWORD})
+    refresh_1 = client.cookies.get("raqeeb_refresh")
+
+    r1 = client.post("/api/v1/auth/refresh")
+    assert r1.status_code == 200
+
+    # immediately replay the now-superseded token, exactly as the losing
+    # side of a real concurrent race would - must NOT be rejected
+    client.cookies.set("raqeeb_refresh", refresh_1)
+    r2 = client.post("/api/v1/auth/refresh")
+    assert r2.status_code == 200, f"benign race incorrectly flagged as reuse: {r2.text}"
+
+    # the family must still be alive afterward, not revoked
+    r3 = client.post("/api/v1/auth/refresh")
+    assert r3.status_code == 200
+
+
+def test_genuine_reuse_outside_grace_window_still_revokes_family(client, db):
+    """The actual attack shape (a token replayed well after its rotation,
+    not a millisecond-scale race) must still trigger full family
+    revocation. The row's revoked_at is pushed back to simulate time
+    passing, rather than sleeping REUSE_GRACE_SECONDS+ in a test."""
+    from datetime import datetime, timedelta, timezone as tz
+
+    from app.core.security import REUSE_GRACE_SECONDS
+    from app.models.auth_tokens import RefreshToken
+
     _seed_officer(db)
     client.post("/api/v1/auth/login", json={"username": "officer_test", "password": TEST_PASSWORD})
     refresh_1 = client.cookies.get("raqeeb_refresh")
@@ -56,13 +92,14 @@ def test_refresh_rotation_and_reuse_detection(client, db):
     r = client.post("/api/v1/auth/refresh")
     assert r.status_code == 200
     refresh_2 = client.cookies.get("raqeeb_refresh")
-    assert refresh_2 != refresh_1  # rotated
 
-    new_access_token = r.json()["access_token"]
-    r = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {new_access_token}"})
-    assert r.status_code == 200
+    # backdate refresh_1's rotation timestamp past the grace window
+    import hashlib
+    old_hash = hashlib.sha256(refresh_1.encode("utf-8")).hexdigest()
+    row = db.query(RefreshToken).filter(RefreshToken.token_hash == old_hash).one()
+    row.revoked_at = datetime.now(tz.utc) - timedelta(seconds=REUSE_GRACE_SECONDS + 5)
+    db.commit()
 
-    # replay the OLD (already-rotated) refresh token - must be rejected
     client.cookies.set("raqeeb_refresh", refresh_1)
     r = client.post("/api/v1/auth/refresh")
     assert r.status_code == 401

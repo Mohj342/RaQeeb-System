@@ -103,13 +103,31 @@ class RefreshResult:
         self.reason = reason
 
 
+# A benign race is genuinely common, not an edge case: two browser tabs (or,
+# in dev, React 18 StrictMode's deliberate double-invoke of effects) can
+# both hit a 401 within milliseconds of each other and both attempt a
+# refresh with the SAME cookie value. The first rotates it; the second then
+# presents an already-rotated token a few milliseconds later - which without
+# this grace window looks identical to token theft (replaying a superseded
+# token) and would wrongly nuke the whole session. A short grace window
+# (single-digit seconds) lets a same-generation race through as "rotate
+# again, harmless churn" while a token replayed LONG after its rotation -
+# the actual attack shape - still hits full reuse-detection. This is the
+# same trade-off major identity providers make for rotating refresh tokens.
+REUSE_GRACE_SECONDS = 5
+
+
 def rotate_refresh_token(db: Session, raw_token: str) -> RefreshResult:
     """Validates a presented refresh token and, if valid, rotates it.
 
     Reuse detection: if the token's hash matches a row that is already
-    revoked or already rotated (replaced_by_id set), that is proof the
-    token was replayed after being superseded - revoke the WHOLE family
-    (AD-9.1) and refuse.
+    revoked or already rotated (replaced_by_id set), that is normally proof
+    the token was replayed after being superseded - revoke the WHOLE family
+    (AD-9.1) and refuse. Exception: see REUSE_GRACE_SECONDS above - if the
+    chain of rotations from the presented token to the current live one is
+    entirely within the grace window (a benign concurrent-request race, not
+    a token replayed long after supersession), walk forward to the live tip
+    and rotate from there instead of flagging it as theft.
     """
     token_hash = _hash_token(raw_token)
     row: RefreshToken | None = (
@@ -121,7 +139,28 @@ def rotate_refresh_token(db: Session, raw_token: str) -> RefreshResult:
     now = datetime.now(timezone.utc)
 
     if row.revoked_at is not None or row.replaced_by_id is not None:
-        # reuse of an already-dead token -> assume theft, kill the family
+        current = row
+        for _ in range(5):  # hop cap: never loop indefinitely on bad/cyclic data
+            within_grace = (
+                current.revoked_reason == "rotated"
+                and current.replaced_by_id is not None
+                and (now - _as_aware_utc(current.revoked_at)).total_seconds() <= REUSE_GRACE_SECONDS
+            )
+            if not within_grace:
+                break
+            successor = db.get(RefreshToken, current.replaced_by_id)
+            if successor is None:
+                break
+            if successor.revoked_at is None:
+                # reached a still-live tip without ever leaving the grace
+                # window - a benign race, not reuse. We don't have the
+                # tip's RAW value (only its hash is ever stored) to hand
+                # back directly, so rotate again from it - harmless extra
+                # churn, not flagged as reuse.
+                return _rotate_from_row(db, successor, now)
+            current = successor
+        # reuse of an already-dead token outside the grace window (or the
+        # chain never reached a live tip within it) -> assume theft
         _revoke_family(db, row.family_id, reason="reuse_detected")
         db.commit()
         return RefreshResult(ok=False, reason="reuse_detected_family_revoked")
@@ -129,6 +168,10 @@ def rotate_refresh_token(db: Session, raw_token: str) -> RefreshResult:
     if _as_aware_utc(row.expires_at) <= now:
         return RefreshResult(ok=False, reason="expired")
 
+    return _rotate_from_row(db, row, now)
+
+
+def _rotate_from_row(db: Session, row: RefreshToken, now: datetime) -> RefreshResult:
     new_raw, new_row = issue_refresh_token(db, row.user_id, family_id=row.family_id)
     row.revoked_at = now
     row.revoked_reason = "rotated"

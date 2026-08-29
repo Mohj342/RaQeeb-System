@@ -41,17 +41,37 @@ async function rawFetch(path, options) {
   })
 }
 
+// De-duplicate concurrent refresh attempts: two calls racing on a 401
+// (e.g. two components fetching on mount, two tabs, React StrictMode's
+// deliberate double-invoke of effects in dev) would otherwise both POST
+// /auth/refresh with the same cookie - the second one then presents an
+// already-rotated token, which the backend's reuse-detection can only tell
+// apart from actual theft via a short grace window (see security.py). This
+// keeps the client itself from creating that race in the first place: a
+// refresh already in flight is awaited and reused instead of duplicated.
+let refreshInFlight = null
+
 async function tryRefresh() {
-  const res = await fetch(API_BASE + '/auth/refresh', {
-    method: 'POST',
-    credentials: 'include',
-  })
-  if (!res.ok) {
-    return false
+  if (refreshInFlight) {
+    return refreshInFlight
   }
-  const body = await res.json()
-  setAccessToken(body.access_token)
-  return true
+  refreshInFlight = (async () => {
+    const res = await fetch(API_BASE + '/auth/refresh', {
+      method: 'POST',
+      credentials: 'include',
+    })
+    if (!res.ok) {
+      return false
+    }
+    const body = await res.json()
+    setAccessToken(body.access_token)
+    return true
+  })()
+  try {
+    return await refreshInFlight
+  } finally {
+    refreshInFlight = null
+  }
 }
 
 /**

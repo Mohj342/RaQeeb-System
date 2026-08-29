@@ -48,7 +48,15 @@ function Shell({ children }) {
 }
 
 function RoleHome() {
-  const { user } = useAuth()
+  // Same real bug ProtectedRoute already guards against, found by live
+  // testing: on first render `user` is null and the silent-refresh attempt
+  // (AuthProvider's mount effect) hasn't resolved yet - redirecting to
+  // /login on that alone fires BEFORE a valid session is even given a
+  // chance to restore itself, stranding an already-logged-in user on the
+  // login page (which has no "already authenticated" escape hatch of its
+  // own). Must wait out 'loading' exactly like ProtectedRoute does.
+  const { user, status } = useAuth()
+  if (status === 'loading') return <p>جارٍ التحقق...</p>
   if (!user) return <Navigate to="/login" replace />
   const target = { traffic_officer: '/traffic-officer', security_officer: '/security-officer', manager: '/manager', super_admin: '/super-admin' }[user.role]
   return <Navigate to={target || '/login'} replace />

@@ -7,21 +7,26 @@
  * reason as authContext.js - this IS the security-relevant file.
  */
 import { createElement } from 'react'
-import { Navigate, useLocation } from 'react-router-dom'
+import { Navigate } from 'react-router-dom'
 
 import { useAuth } from './authContext.js'
 
 export function ProtectedRoute(props) {
   const { allowedRoles, children } = props
   const { user, status } = useAuth()
-  const location = useLocation()
 
   if (status === 'loading') {
     return createElement('p', null, 'جارٍ التحقق...')
   }
 
+  // NOTE: deliberately NOT passing state:{from: location} here - this app
+  // has exactly one fixed home page per role, so there is no legitimate
+  // "return to where you came from" destination to restore, and doing so
+  // was the actual root cause of a real bug (see LoginPage.jsx) - stale
+  // router history state from a PREVIOUS session's redirect surviving a
+  // reload of the same /login URL and hijacking a later, different login.
   if (status === 'anonymous' || user === null) {
-    return createElement(Navigate, { to: '/login', replace: true, state: { from: location } })
+    return createElement(Navigate, { to: '/login', replace: true })
   }
 
   if (Array.isArray(allowedRoles) && !allowedRoles.includes(user.role)) {
