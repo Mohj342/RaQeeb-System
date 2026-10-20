@@ -1,0 +1,135 @@
+P0-A Dataset Integrity Audit — 2026-10-20 02:26:48
+Root: C:\Users\Ghost\Desktop\RaQeeb-System
+Report dir: C:\Users\Ghost\Desktop\RaQeeb-System\tools\audit\report
+pHash: 16×16, threshold ≤ 20
+Mode: Full audit
+======================================================================
+SECTION A: YOLO DETECTION DATASET AUDIT
+======================================================================
+
+--- A1. Hashing every image (SHA-256 + pHash) ---
+  train: 7371 images found in C:\Users\Ghost\Desktop\RaQeeb-System\datasets\plates\train\images
+    hashed in 34.1s
+  valid: 1120 images found in C:\Users\Ghost\Desktop\RaQeeb-System\datasets\plates\valid\images
+    hashed in 4.7s
+  test: 556 images found in C:\Users\Ghost\Desktop\RaQeeb-System\datasets\plates\test\images
+    hashed in 2.4s
+
+  Total images hashed: 9047
+
+--- A2. Verifying (n)-suffix copies are byte-identical ---
+  Files with (n) suffix: 2468
+    Byte-identical to base name (same SHA-256): 2468
+    DIFFERENT from base name (SHA-256 mismatch): 0
+    Base name not found in same split: 0
+
+--- A3. Literal duplicate analysis (byte-identical SHA-256) ---
+
+  (a) Literal copies WITHIN each split:
+    train: 1722 SHA-256 hashes with >1 file (1788 redundant copies)
+    valid: 523 SHA-256 hashes with >1 file (523 redundant copies)
+    test: 254 SHA-256 hashes with >1 file (254 redundant copies)
+
+  (b) Literal copies ACROSS splits:
+    SHA-256 hashes appearing in >1 split: 0
+    Total cross-split byte-identical pairs: 0
+
+--- A4. Near-duplicate clusters (pHash, hamming ≤ 20) ACROSS splits ---
+  Images with valid pHash: 9047
+  Distance matrix computed in 20.6s
+  Edges (pairs with hamming ≤ 20): 24779
+  Clusters with ≥ 2 members: 1799
+    Clusters WITHIN a single split: 1297 (5980 images)
+    Clusters ACROSS splits: 502 (3030 images)
+    Cross-split cluster sizes (top 20): [93, 30, 22, 20, 18, 18, 18, 18, 18, 18, 18, 18, 17, 16, 16, 15, 14, 14, 14, 14]
+
+  (c) Source-level leakage (Roboflow original name) across splits:
+    Identifiable Roboflow sources total: 862
+    Sources appearing in >1 split: 262
+
+  YOLO audit completed in 1.0min
+  Wrote yolo_hashes.csv (9047 rows)
+  Wrote yolo_cross_literal.csv (0 rows)
+  Wrote yolo_cross_phash.csv (3030 rows)
+
+======================================================================
+SECTION B: CRNN OCR CROPS AUDIT
+======================================================================
+
+--- B0. Loading metadata ---
+  labels.json: 4062 total, 2423 labeled, 1639 excluded
+  val_split.json: 151 val filenames, seed=42, ratio=0.15
+  Derived: train=2272, val=151
+
+--- B1. Hashing every crop file (SHA-256 + pHash) ---
+  crops: 80 images found
+    hashed in 0.1s
+  crops_batch2: 279 images found
+    hashed in 0.5s
+  crops_new: 1737 images found
+    hashed in 4.1s
+  crops_new_colleague: 477 images found
+    hashed in 0.9s
+  crops: 15 images found
+    hashed in 0.2s
+  crops_bulk_2500: 1514 images found
+    hashed in 3.2s
+  duplicates_removed_bulk_2500: 511 images found
+    hashed in 7.5s
+
+  Total crop files hashed: 4613
+
+--- B2. Verifying (n)-suffix copies in crops ---
+  Crop files with (n) suffix: 1271
+    Byte-identical to base (same SHA-256): 186
+    DIFFERENT from base: 0
+    Base not found in same dir: 1085
+
+--- B3. Literal duplicates (SHA-256) in CRNN train vs val ---
+  CRNN val crops found on disk: 151 / 151
+  CRNN train crops found on disk: 2272 / 2272
+  SHA-256 hashes shared between train and val: 35
+  Cross-partition byte-identical pairs: 36
+
+--- B4. Near-duplicate clusters (pHash) across CRNN train/val ---
+  CRNN crops with valid pHash (train+val): 2423
+  Distance matrix (2423×2423) computed in 1.3s
+  Edges (hamming ≤ 20): 2325
+  Clusters ≥ 2 members: 661
+    Within same partition: 558
+    ACROSS train/val: 103 (358 crops)
+
+  CRNN audit completed in 18.0s
+  Wrote crnn_hashes.csv (4613 rows)
+  Wrote crnn_cross_literal.csv (36 rows)
+  Wrote crnn_cross_phash.csv (358 rows)
+
+======================================================================
+FINAL SUMMARY
+======================================================================
+
+YOLO Detection Dataset:
+  Total images: 9047  (failed reads: 0)
+  (n)-suffix files: 2468
+    byte-identical to base: 2468
+    DIFFERENT from base: 0
+    base not found: 0
+  Cross-split literal duplicates: 0 unique hashes, 0 pairs
+  pHash clusters within split: 1297
+  pHash clusters ACROSS splits: 502
+  Roboflow sources in >1 split: 262
+
+CRNN OCR Crops:
+  Total crop files scanned: 4613  (failed reads: 0)
+  Val found on disk: 151
+  Train found on disk: 2272
+  (n)-suffix crop files: 1271
+    byte-identical to base: 186
+    DIFFERENT from base: 0
+    base not found: 1085
+  SHA-256 hashes shared train↔val: 35
+  Cross-partition literal pairs: 36
+  pHash clusters within partition: 558
+  pHash clusters ACROSS train/val: 103
+
+Audit completed at 2026-10-20 02:28:08
