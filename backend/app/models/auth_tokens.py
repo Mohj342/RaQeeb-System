@@ -62,6 +62,26 @@ class RefreshToken(Base):
         return self.revoked_at is None and self.replaced_by_id is None and expires_at > _utcnow()
 
 
+class LoginAttempt(Base):
+    """Every login attempt, for throttling (spec item 1.2).
+
+    Kept in the database rather than in process memory so a lockout
+    survives a server restart. outcome: "success" | "failure" | "locked"
+    ("locked" = refused without checking the password; it does not count
+    towards a new lockout, so a locked account is not extended forever by
+    the attacker's own retries).
+    """
+    __tablename__ = "login_attempt"
+
+    attempt_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True, index=True)
+    outcome: Mapped[str] = mapped_column(String(10), nullable=False)
+    attempted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
+    )
+
+
 def _utcnow() -> datetime:
     from datetime import timezone
     return datetime.now(timezone.utc)

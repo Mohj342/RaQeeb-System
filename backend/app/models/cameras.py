@@ -28,6 +28,9 @@ class Camera(Base):
     # AD-6.5 - 30s rolling circular buffer per camera
     ring_buffer_seconds: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # reported by the edge node via POST /edge/heartbeat (spec 2.3)
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_frame_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     zone: Mapped["Zone"] = relationship(back_populates="cameras")
     detections: Mapped[list["Detection"]] = relationship(back_populates="camera")

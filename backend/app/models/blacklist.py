@@ -11,7 +11,7 @@ out removes the temptation to ever query by number alone.
 from datetime import datetime
 
 from sqlalchemy import (
-    Boolean, CheckConstraint, DateTime, Enum, ForeignKey, Index, Integer, String, func
+    Boolean, CheckConstraint, DateTime, Enum, ForeignKey, Index, Integer, String, Text, func
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -46,6 +46,9 @@ class BlacklistEntry(Base):
     added_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.user_id"), nullable=True)
     added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # latest deactivation time; the full history (with reasons) is the
+    # append-only audit_log, target_table='blacklist_entry'
+    deactivated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     governorate: Mapped["Governorate"] = relationship(back_populates="blacklist_entries")
     added_by_user: Mapped["AppUser | None"] = relationship(back_populates="blacklist_entries_added")
@@ -67,6 +70,27 @@ class BlacklistMatch(Base):
     matched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # AD-2.3 - pushed automatically; the officer never searches manually
     alert_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # alert workflow (spec 2.6): new -> acknowledged -> resolved. The
+    # resolution is kept as data for measuring false alarms later.
+    alert_status: Mapped[str] = mapped_column(String(20), default="new", server_default="new",
+                                              nullable=False, index=True)
+    acknowledged_by: Mapped[int | None] = mapped_column(
+        ForeignKey("app_user.user_id", name="fk_blacklist_match_ack_user"), nullable=True)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ack_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resolved_by: Mapped[int | None] = mapped_column(
+        ForeignKey("app_user.user_id", name="fk_blacklist_match_resolved_user"), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolution: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    resolution_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("alert_status IN ('new', 'acknowledged', 'resolved')",
+                        name="ck_blacklist_match_alert_status"),
+        CheckConstraint("resolution IS NULL OR resolution IN ('true_match', 'false_match', 'unable_to_verify')",
+                        name="ck_blacklist_match_resolution"),
+    )
 
     plate_read: Mapped["PlateRead"] = relationship(back_populates="blacklist_matches")
     blacklist_entry: Mapped["BlacklistEntry"] = relationship(back_populates="matches")

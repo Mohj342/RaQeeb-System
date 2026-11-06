@@ -7,6 +7,8 @@
 import { useEffect, useState } from 'react'
 
 import { apiJson } from '../lib/apiClient.js'
+import LiveMonitor from '../components/LiveMonitor.jsx'
+import MyReviews from '../components/MyReviews.jsx'
 
 export default function SecurityOfficerDashboard() {
   const [blacklist, setBlacklist] = useState(null)
@@ -27,6 +29,8 @@ export default function SecurityOfficerDashboard() {
   return (
     <section>
       <h1>لوحة ضابط الأمن</h1>
+      <LiveMonitor showVideo showAlerts />
+      <MyReviews />
       {error && <p style={{ color: 'crimson' }}>{error}</p>}
 
       <h2>تنبيهات التطابق</h2>

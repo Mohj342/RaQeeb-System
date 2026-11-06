@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.audit import write_audit_log
 from app.core.database import get_db
+from app.core.pagination import Page, page_params
 from app.core.rbac import require_roles
 from app.models.emergency_response import ResponderEntity
 from app.models.enums import ChannelType, ResponderEntityType, UserRole
@@ -58,10 +59,11 @@ def create_responder_entity(
 
 @router.get("/entities")
 def list_responder_entities(
+    page: Page = Depends(page_params),
     db: Session = Depends(get_db),
     current_user: AppUser = Depends(require_roles(UserRole.SUPER_ADMIN)),
 ):
-    rows = db.query(ResponderEntity).all()
+    rows = page.apply(db.query(ResponderEntity).order_by(ResponderEntity.entity_id)).all()
     return [
         {"entity_id": r.entity_id, "name": r.name, "entity_type": r.entity_type.value, "channel_type": r.channel_type.value}
         for r in rows

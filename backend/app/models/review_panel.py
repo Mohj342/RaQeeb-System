@@ -24,8 +24,14 @@ class ReviewPanel(Base):
 
     panel_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     plate_read_id: Mapped[int] = mapped_column(
-        ForeignKey("plate_read.plate_read_id"), nullable=False, unique=True
+        ForeignKey("plate_read.plate_read_id"), nullable=False, index=True
     )
+    # escalation chain (spec 3.2): an escalated panel points at the panel it
+    # came from; level 1 = the first panel for the read
+    parent_panel_id: Mapped[int | None] = mapped_column(
+        ForeignKey("review_panel.panel_id", name="fk_review_panel_parent"), nullable=True
+    )
+    level: Mapped[int] = mapped_column(Integer, default=1, server_default="1", nullable=False)
     # single tier - all three reviewers sit at the SAME permission tier
     permission_tier: Mapped[UserRole] = mapped_column(
         Enum(UserRole, name="user_role", create_type=False), nullable=False
@@ -42,7 +48,7 @@ class ReviewPanel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    plate_read: Mapped["PlateRead"] = relationship(back_populates="review_panel")
+    plate_read: Mapped["PlateRead"] = relationship(back_populates="review_panels")
     assignments: Mapped[list["PanelAssignment"]] = relationship(back_populates="panel")
 
 
@@ -54,6 +60,10 @@ class PanelAssignment(Base):
     panel_id: Mapped[int] = mapped_column(ForeignKey("review_panel.panel_id"), nullable=False)
     reviewer_id: Mapped[int] = mapped_column(ForeignKey("app_user.user_id"), nullable=False)
     assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # set when the reviewer missed the deadline and was replaced (spec 3.2);
+    # the row is kept, never deleted
+    replaced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    replaced_reason: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
     panel: Mapped["ReviewPanel"] = relationship(back_populates="assignments")
     reviewer: Mapped["AppUser"] = relationship(back_populates="panel_assignments")

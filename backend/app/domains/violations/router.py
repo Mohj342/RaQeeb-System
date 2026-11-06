@@ -14,6 +14,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.pagination import Page, page_params
 from app.core.rbac import require_roles
 from app.models.enums import UserRole
 from app.models.organization import AppUser, Zone
@@ -51,12 +52,15 @@ def _visible_violations_query(db: Session, current_user: AppUser):
 
 @router.get("/", response_model=list[ViolationOut])
 def list_violations(
+    page: Page = Depends(page_params),
     db: Session = Depends(get_db),
     current_user: AppUser = Depends(
         require_roles(UserRole.TRAFFIC_OFFICER, UserRole.MANAGER, UserRole.SUPER_ADMIN)
     ),
 ):
-    return _visible_violations_query(db, current_user).order_by(Violation.severity_score.desc()).all()
+    q = _visible_violations_query(db, current_user).order_by(
+        Violation.severity_score.desc(), Violation.violation_id.desc())
+    return page.apply(q).all()
 
 
 @router.get("/region-report")

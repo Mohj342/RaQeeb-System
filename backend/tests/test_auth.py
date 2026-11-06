@@ -25,7 +25,10 @@ def test_no_username_enumeration(client, db):
     r_wrong_pw = client.post("/api/v1/auth/login", json={"username": "officer_test", "password": "wrong"})
     r_unknown_user = client.post("/api/v1/auth/login", json={"username": "nobody", "password": "x"})
     assert r_wrong_pw.status_code == r_unknown_user.status_code == 401
-    assert r_wrong_pw.json() == r_unknown_user.json()
+    # every error now carries its own request_id; everything else must match
+    a, b = r_wrong_pw.json(), r_unknown_user.json()
+    a.pop("request_id"), b.pop("request_id")
+    assert a == b
 
 
 def test_login_then_me(client, db):

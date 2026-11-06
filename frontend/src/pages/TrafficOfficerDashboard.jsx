@@ -6,6 +6,8 @@
 import { useEffect, useState } from 'react'
 
 import { apiJson } from '../lib/apiClient.js'
+import LiveMonitor from '../components/LiveMonitor.jsx'
+import MyReviews from '../components/MyReviews.jsx'
 
 export default function TrafficOfficerDashboard() {
   const [violations, setViolations] = useState(null)
@@ -20,6 +22,8 @@ export default function TrafficOfficerDashboard() {
   return (
     <section>
       <h1>لوحة شرطي المرور</h1>
+      <LiveMonitor />
+      <MyReviews />
       <p>المخالفات في نطاقك الجغرافي، مرتبة حسب الخطورة.</p>
       {error && <p style={{ color: 'crimson' }}>{error}</p>}
       {violations === null && !error && <p>جارٍ التحميل...</p>}

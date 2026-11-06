@@ -5,7 +5,7 @@ Imported here so Alembic's autogenerate sees every table via Base.metadata.
 from app.core.database import Base  # noqa: F401
 
 from app.models.organization import Zone, Governorate, AppUser  # noqa: F401
-from app.models.auth_tokens import RefreshToken  # noqa: F401
+from app.models.auth_tokens import LoginAttempt, RefreshToken  # noqa: F401
 from app.models.cameras import Camera, ModelVersion, ThresholdConfig  # noqa: F401
 from app.models.detections import Detection  # noqa: F401
 from app.models.plate_reads import PlateRead  # noqa: F401
@@ -33,7 +33,7 @@ from app.models.sync import SyncQueue  # noqa: F401
 
 __all__ = [
     "Base",
-    "Zone", "Governorate", "AppUser", "RefreshToken",
+    "Zone", "Governorate", "AppUser", "RefreshToken", "LoginAttempt",
     "Camera", "ModelVersion", "ThresholdConfig",
     "Detection", "PlateRead",
     "BlacklistEntry", "BlacklistMatch",

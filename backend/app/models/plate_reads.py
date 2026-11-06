@@ -75,5 +75,12 @@ class PlateRead(Base):
     detection: Mapped["Detection"] = relationship(back_populates="plate_read")
     governorate: Mapped["Governorate | None"] = relationship(back_populates="plate_reads")
     blacklist_matches: Mapped[list["BlacklistMatch"]] = relationship(back_populates="plate_read")
-    review_panel: Mapped["ReviewPanel | None"] = relationship(back_populates="plate_read", uselist=False)
+    # one read can have a chain of panels after escalation (spec 3.2)
+    review_panels: Mapped[list["ReviewPanel"]] = relationship(
+        back_populates="plate_read", order_by="ReviewPanel.panel_id")
     incident_vehicles: Mapped[list["IncidentVehicle"]] = relationship(back_populates="plate_read")
+
+    @property
+    def review_panel(self) -> "ReviewPanel | None":
+        """The latest panel of the escalation chain (None if never paneled)."""
+        return self.review_panels[-1] if self.review_panels else None

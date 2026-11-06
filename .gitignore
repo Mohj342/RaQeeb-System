@@ -36,3 +36,16 @@ downloads_tmp/
 Thumbs.db
 venv_backend/
 
+# Database backups (contain password hashes - never commit)
+backups/
+
+# Local editor/session settings (machine-specific)
+.claude/
+
+# Stray root-level npm files (the frontend has its own package.json)
+/package.json
+/package-lock.json
+
+# Generated per machine by tools/live_system/setup_live.py (holds the camera IP)
+tools/live_system/live_config.json
+

@@ -9,8 +9,9 @@ exception - every role, scoped by camera ZONE not by role):
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.core.audit import write_audit_log
+from app.core.audit import required_reason_query, write_audit_log
 from app.core.database import get_db
+from app.core.pagination import Page, page_params
 from app.core.rbac import ALL_ROLES, require_roles
 from app.models.cameras import Camera
 from app.models.enums import IncidentStatus
@@ -22,6 +23,7 @@ router = APIRouter(prefix="/incidents", tags=["incidents"])
 
 @router.get("/active")
 def list_active_incidents(
+    page: Page = Depends(page_params),
     db: Session = Depends(get_db),
     current_user: AppUser = Depends(require_roles(*ALL_ROLES)),
 ):
@@ -33,7 +35,7 @@ def list_active_incidents(
     if current_user.zone_id is not None:
         zone_camera_ids = [c.camera_id for c in db.query(Camera.camera_id).filter(Camera.zone_id == current_user.zone_id)]
         q = q.filter(Incident.camera_id.in_(zone_camera_ids))
-    rows = q.order_by(Incident.occurred_at.desc()).all()
+    rows = page.apply(q.order_by(Incident.occurred_at.desc(), Incident.incident_id.desc())).all()
     return [
         {"incident_id": r.incident_id, "camera_id": r.camera_id, "status": r.status.value, "occurred_at": r.occurred_at.isoformat() if r.occurred_at else None}
         for r in rows
@@ -61,15 +63,17 @@ def acknowledge_incident(
 @router.get("/{incident_id}/clip")
 def get_incident_clip(
     incident_id: int,
+    reason: str = Depends(required_reason_query),
     db: Session = Depends(get_db),
     current_user: AppUser = Depends(require_roles(*ALL_ROLES)),
 ):
     """AD-6.7: no approval gate - any of the 4 roles can open it - but
-    every open is audit-logged."""
+    every open is audit-logged, with a mandatory reason (spec item 1.4)."""
     clip = db.query(IncidentClip).filter(IncidentClip.incident_id == incident_id).one_or_none()
     if clip is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No clip for this incident")
 
-    write_audit_log(db, current_user.user_id, "incident_clip_open", target_table="incident_clip", target_id=clip.clip_id)
+    write_audit_log(db, current_user.user_id, "incident_clip_open", target_table="incident_clip",
+                    target_id=clip.clip_id, reason=reason)
     db.commit()
     return {"clip_id": clip.clip_id, "low_res_link": clip.low_res_link}

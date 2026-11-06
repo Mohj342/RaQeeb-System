@@ -31,6 +31,17 @@ def verify_password(raw_password: str, password_hash: str) -> bool:
     return pwd_context.verify(raw_password, password_hash)
 
 
+# Hash of a random value nobody knows. Verified against when the username
+# does not exist, so "unknown user" costs the same Argon2 time as "wrong
+# password" - otherwise the response time alone reveals which usernames
+# exist (found 05-11-2026: ~68 ms vs ~3 ms).
+_DUMMY_HASH = pwd_context.hash(secrets.token_urlsafe(32))
+
+
+def burn_password_check(raw_password: str) -> None:
+    pwd_context.verify(raw_password, _DUMMY_HASH)
+
+
 # ---------------------------------------------------------------------------
 # Access token (JWT)
 # ---------------------------------------------------------------------------
@@ -191,6 +202,19 @@ def revoke_refresh_token(db: Session, raw_token: str, reason: str = "logout") ->
     row.revoked_reason = reason
     db.commit()
     return True
+
+
+def revoke_all_user_tokens(db: Session, user_id: int, reason: str) -> int:
+    """Revokes every live refresh token of a user (password change/reset,
+    deactivation). Caller commits. Returns how many were revoked."""
+    now = datetime.now(timezone.utc)
+    rows = db.query(RefreshToken).filter(
+        RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None)
+    ).all()
+    for r in rows:
+        r.revoked_at = now
+        r.revoked_reason = reason
+    return len(rows)
 
 
 def _revoke_family(db: Session, family_id: str, reason: str) -> int:

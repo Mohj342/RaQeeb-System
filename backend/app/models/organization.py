@@ -2,7 +2,7 @@
 from datetime import datetime
 
 from sqlalchemy import (
-    Boolean, CheckConstraint, DateTime, Enum, ForeignKey, Integer, String, func
+    Boolean, CheckConstraint, DateTime, Enum, ForeignKey, Integer, String, func, true
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -16,6 +16,8 @@ class Zone(Base):
     zone_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name_ar: Mapped[str] = mapped_column(String(150), nullable=False)
     region: Mapped[str] = mapped_column(String(150), nullable=False)
+    # deactivated, never deleted (spec 2.2)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true(), nullable=False)
 
     users: Mapped[list["AppUser"]] = relationship(back_populates="zone")
     cameras: Mapped[list["Camera"]] = relationship(back_populates="zone")

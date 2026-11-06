@@ -4,6 +4,8 @@
 import { useEffect, useState } from 'react'
 
 import { apiJson } from '../lib/apiClient.js'
+import LiveMonitor from '../components/LiveMonitor.jsx'
+import MyReviews from '../components/MyReviews.jsx'
 
 export default function SuperAdminDashboard() {
   const [auditLog, setAuditLog] = useState(null)
@@ -22,6 +24,8 @@ export default function SuperAdminDashboard() {
   return (
     <section>
       <h1>لوحة المدير الأعلى</h1>
+      <LiveMonitor showVideo showAlerts />
+      <MyReviews />
       {error && <p style={{ color: 'crimson' }}>{error}</p>}
 
       <h2>إعدادات العتبات</h2>

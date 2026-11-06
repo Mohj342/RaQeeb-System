@@ -53,6 +53,10 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-CHANGE_ME_IN_PRODUCTION}
+      # live pipeline: shared key with the camera-side process (empty = ingest disabled)
+      EDGE_API_KEY: ${EDGE_API_KEY:-}
+      # the camera-side process runs on the host, not in this container
+      EDGE_STREAM_BASE: ${EDGE_STREAM_BASE:-http://host.docker.internal:8090}
     ports:
       - "8000:8000"
     volumes:

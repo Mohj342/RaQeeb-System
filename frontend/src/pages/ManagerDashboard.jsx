@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 
 import { apiJson } from '../lib/apiClient.js'
+import MyReviews from '../components/MyReviews.jsx'
 
 export default function ManagerDashboard() {
   const [report, setReport] = useState(null)
@@ -23,6 +24,7 @@ export default function ManagerDashboard() {
   return (
     <section>
       <h1>لوحة المدير</h1>
+      <MyReviews />
       {error && <p style={{ color: 'crimson' }}>{error}</p>}
 
       <h2>تقرير المنطقة</h2>
